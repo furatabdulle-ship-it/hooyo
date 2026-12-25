@@ -1,0 +1,97 @@
+/* The whole timeline fits one screen; details open in a panel on top. */
+.tl {
+  --g: #ff8296;
+  --b: #cfa6ee;
+  --f: #ffa765;
+  --muted: #cbbad0;
+  --line: #6b5577;
+  position: relative;
+  background: var(--dark);
+  color: var(--paper);
+}
+.tl [data-strand="g"] { --strand: var(--g); }
+.tl [data-strand="b"] { --strand: var(--b); }
+.tl [data-strand="f"] { --strand: var(--f); }
+.tl-page { --edge: max(18px, min(5.5vw, 83px), min(110px, (100vw - 1220px) / 2), (100vw - 1700px) / 2); }
+
+.tl-stage { position: relative; height: calc(100svh - 78px); min-height: 540px; max-height: 1000px; overflow: hidden; }
+.tl-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tl-canvas.is-near { cursor: pointer; }
+
+.tl-intro { position: absolute; top: clamp(18px, 4.5vh, 48px); left: var(--edge); width: min(46%, 40rem); pointer-events: none; }
+.tl-intro h1 { margin: 0; font-size: clamp(2.5rem, min(5.2vw, 9.5vh), 5.4rem); line-height: .94; letter-spacing: -.055em; text-wrap: balance; }
+.tl-intro h1 span { color: var(--b); }
+.tl-intro p { max-width: 27rem; margin-top: .9rem; color: var(--muted); font-size: clamp(.95rem, 1.15vw, 1.08rem); line-height: 1.5; }
+
+.tl-audience { position: absolute; left: var(--edge); bottom: 92px; display: flex; align-items: center; gap: .8rem; max-width: 23rem; color: var(--muted); font-size: .84rem; line-height: 1.4; text-decoration: none; }
+.tl-audience strong { color: var(--paper); font: 2.5rem/1 var(--serif); letter-spacing: -.05em; }
+.tl-audience:hover span { text-decoration: underline; }
+
+.tl-index { position: absolute; top: 14px; right: var(--edge); bottom: 24px; width: 19.5rem; display: flex; flex-flow: column nowrap; gap: 0; }
+.tl-index ul { display: contents; list-style: none; }
+.tl-index h2, .tl-index li { flex: 1 1 0; min-height: 0; max-height: 34px; display: flex; align-items: center; }
+.tl-index h2 { margin: 0; color: var(--strand); font: 700 .84rem/1 var(--sans); letter-spacing: 0; }
+.tl-index ul + h2 { margin-top: 6px; }
+.tl-index a { display: flex; flex: 1; align-items: center; align-self: stretch; padding-inline: .5rem; font-size: clamp(.82rem, 1.75vh, .98rem); line-height: 1; text-decoration: none; white-space: nowrap; }
+.tl-index a span { width: 2.9rem; color: var(--strand); font-variant-numeric: tabular-nums; }
+.tl-index a:hover, .tl-index a.is-near { background: #3d2d4b; }
+.tl-index a[aria-current] { background: var(--strand); color: var(--dark); font-weight: 650; }
+.tl-index a[aria-current] span { color: inherit; }
+.tl a:focus-visible, .tl button:focus-visible { outline: 2px solid var(--paper); outline-offset: 1px; }
+
+.tl-context { position: absolute; left: var(--edge); bottom: 12px; display: flex; flex-wrap: wrap; gap: 0 1.4rem; font-size: .82rem; }
+.tl-context a { padding-block: .2rem; color: var(--muted); }
+.tl-context a:hover { color: var(--paper); }
+
+/* Panel */
+.tl.is-ready .tl-panel { position: absolute; z-index: 3; top: 0; bottom: 0; left: 0; width: min(calc(var(--edge) + 31rem), 56%); display: flex; flex-direction: column; background: var(--paper); color: var(--ink); }
+.tl.is-ready .tl-panel[hidden] { display: none; }
+.tl.is-ready .tl-entries { flex: 1; overflow-y: auto; padding: 1.5rem 2rem 2rem var(--edge); overscroll-behavior: contain; }
+.tl.is-ready .tl-entry:not(.is-open) { display: none; }
+.tl:not(.is-ready) .tl-entry { max-width: 44rem; margin-inline: auto; padding: 2rem 20px; }
+.tl:not(.is-ready) .tl-panel { background: var(--paper); color: var(--ink); }
+.tl-panel-bar { display: flex; gap: .5rem; padding: .7rem 2rem .7rem var(--edge); border-bottom: 1px solid var(--rule); }
+.tl-panel-bar[hidden] { display: none; }
+.tl-panel-bar button { min-height: 40px; padding: .4rem .9rem; border: 1px solid var(--rule); background: none; color: var(--ink); font: 650 .84rem/1 var(--sans); cursor: pointer; }
+.tl-panel-bar button:hover { background: var(--ink); color: var(--paper); }
+.tl-panel-bar button:focus-visible { outline-color: var(--violet); }
+.tl-panel-bar button:disabled { opacity: .4; pointer-events: none; }
+.tl-panel-bar [data-close] { margin-left: auto; }
+.tl-date { display: flex; flex-wrap: wrap; gap: 0 1rem; font-size: .9rem; font-weight: 700; }
+.tl-date span { color: var(--violet); font-weight: 600; }
+.tl-entry h2 { margin: .3em 0 .3em; font-size: clamp(1.8rem, 2.7vw, 2.5rem); line-height: 1.08; letter-spacing: -.035em; hyphens: auto; }
+.tl-entry h2:focus { outline: none; }
+.tl-entry p, .tl-entry li { color: var(--body); }
+.tl-entry .tl-date { color: var(--ink); }
+.tl-entry .tl-role { margin-bottom: .7rem; color: var(--violet); font: italic 1.12rem/1.4 var(--serif); }
+.tl-entry > ul:not(.tl-units) { margin: 1rem 0 0; padding-left: 1.1rem; font-size: .95rem; }
+.tl-entry > ul:not(.tl-units) li + li { margin-top: .5rem; }
+.tl-entry .tl-source { margin-top: 1rem; font-size: .82rem; line-height: 1.5; }
+.tl-figure { margin-top: 1.1rem; }
+.tl-figure img { display: block; width: 100%; height: auto; }
+.tl-figure--portrait { max-width: 15rem; }
+.tl-figure--poster { max-width: 13rem; }
+.tl-figure figcaption { position: static; display: block; padding: .4rem 0 0; background: none; color: var(--body); font-size: .8rem; }
+.tl-units { margin: 1.1rem 0 0; padding: 0; list-style: none; }
+.tl-units li { padding-block: .3rem; font-size: .9rem; }
+.tl-units b { font: 1.5rem/1 var(--serif); color: var(--ink); }
+.tl-units span { display: flex; flex-wrap: wrap; gap: 4px; margin-top: .25rem; }
+.tl-units i { width: 9px; height: 9px; border-radius: 50%; background: #bd5a22; }
+
+@media (max-width: 820px), (max-height: 600px) {
+  .tl-audience { display: none; }
+}
+@media (max-width: 820px) {
+  .tl-page .header-inner { padding-block: .7rem; gap: .5rem; }
+  .tl-stage { height: auto; min-height: 0; max-height: none; }
+  .tl-intro { position: relative; top: 0; left: 0; width: auto; padding: 14px var(--edge) 0; }
+  .tl-intro h1 { font-size: clamp(1.7rem, 7.6vw, 3rem); }
+  .tl-intro p { display: none; }
+  .tl-index { position: relative; top: 0; right: 0; width: auto; margin: 6px var(--edge) 0 26vw; }
+  .tl-index h2, .tl-index li { flex: none; height: 23px; }
+  .tl-index ul + h2 { margin-top: 2px; }
+  .tl-index a { font-size: clamp(.78rem, 3.4vw, .95rem); padding-inline: .35rem 0; }
+  .tl-index a span { width: 2.5rem; }
+  .tl-context { position: relative; left: 0; bottom: 0; padding: 30px var(--edge) 6px; font-size: .76rem; gap: 0 .9rem; }
+  .tl.is-ready .tl-panel { position: fixed; z-index: 10; width: auto; right: 0; }
+}
