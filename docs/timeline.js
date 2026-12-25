@@ -21,7 +21,7 @@
   const mix = (a, b, t) => a + (b - a) * t;
   const ease = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
-  // In index order: grouped by strand, then by time, so lines hardly cross.
+  // In index order: grouped by strand, newest first, so lines hardly cross.
   const stations = [...index.querySelectorAll("a")].map(link => {
     const entry = document.getElementById(link.hash.slice(1));
     return { link, id: entry.id, strand: entry.dataset.strand, time: Number(entry.dataset.time), startX: 0, startY: 0, endY: 0 };
@@ -32,11 +32,12 @@
 
   const FIRST = 2005;
   const LAST = 2027;
-  let width = 0, height = 0, left = 0, axisEnd = 0, right = 0, axisY = 0, trunkY = 0, spacing = 0;
+  let width = 0, height = 0, left = 0, axisEnd = 0, right = 0, axisY = 0, trunkY = 0, spacing = 0, fanFrom = 0;
   let seats = [];
   let near = -1, open = -1;
   let began = 0, frame = 0;
-  const timeX = t => mix(left, axisEnd, (t - FIRST) / (LAST - FIRST));
+  // The axis runs backwards: the present is on the left, the past on the right.
+  const timeX = t => mix(left, axisEnd, (LAST - t) / (LAST - FIRST));
 
   function measure() {
     const base = stage.getBoundingClientRect();
@@ -76,6 +77,13 @@
     // The first line starts in the gap between the introduction and the seats.
     trunkY = compact ? (list.top + list.bottom) / 2 : (box(intro).bottom + seatsTop) / 2;
     spacing = compact ? 4 : clamp(height / 58, 8, 16);
+    fanFrom = timeX(2016);
+    if (seats.length) {
+      // Between the introduction and the seats the lines stay close together.
+      const text = box(intro.querySelector("p"));
+      spacing = clamp((seatsTop - text.bottom - 24) / count, 3, spacing);
+      fanFrom = Math.max(fanFrom, Math.max(text.right, seats[59].x) - 40);
+    }
   }
 
   function drawLine(ctx, points) {
@@ -125,12 +133,11 @@
       ctx.fillRect(x, axisY, 1, labelled ? 8 : 4);
       if (labelled) {
         ctx.fillStyle = "#cbbad0";
-        ctx.fillText(String(year), x + (compact && year === 2005 ? 2 : 0), axisY + 22);
+        ctx.fillText(String(year), x, axisY + 22);
       }
     }
 
     const join = (right - left) * .1;
-    const fanFrom = timeX(2016);
     const present = new Float32Array(count);
     const rowAt = x => {
       let total = 0;
