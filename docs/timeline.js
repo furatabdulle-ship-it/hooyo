@@ -1,61 +1,84 @@
-// Draws one line per station: once as an overview on a time axis, once as a
-// stream that runs down the page and gains a line at every station.
+// One line per station, from its date on the axis to its title in the index.
+// Everything is visible at once; a click opens the station in a panel.
 (() => {
-  const flow = document.querySelector("[data-flow]");
-  const overview = document.querySelector("[data-overview]");
-  if (!flow || !overview) return;
+  const root = document.querySelector("[data-timeline]");
+  if (!root) return;
 
+  const stage = root.querySelector(".tl-stage");
+  const canvas = root.querySelector(".tl-canvas");
+  const index = root.querySelector(".tl-index");
+  const intro = root.querySelector(".tl-intro");
+  const context = root.querySelector(".tl-context");
+  const audience = root.querySelector(".tl-audience");
+  const panel = root.querySelector("[data-panel]");
+  const entriesBox = root.querySelector(".tl-entries");
+  const entries = [...root.querySelectorAll(".tl-entry")];
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  const light = { g: "#b3304a", b: "#6d4391", f: "#bd5a22" };
-  const dark = { g: "#ff8296", b: "#cfa6ee", f: "#ffa765" };
-  const strandOrder = { g: 0, b: 1, f: 2 };
-  const STEP = 9;
-  const OVERSCAN = 260;
+  const narrow = matchMedia("(max-width: 820px)");
+  const colours = { g: "#ff8296", b: "#cfa6ee", f: "#ffa765" };
 
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const mix = (a, b, t) => a + (b - a) * t;
   const ease = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
-  const stations = [...document.querySelectorAll(".tl-station")].map(el => ({
-    el,
-    strand: el.dataset.strand,
-    time: Number(el.dataset.time),
-    date: el.querySelector(".tl-date").firstChild.textContent,
-    title: el.querySelector("h3").textContent
-  }));
+  // In index order: grouped by strand, then by time, so lines hardly cross.
+  const stations = [...index.querySelectorAll("a")].map(link => {
+    const entry = document.getElementById(link.hash.slice(1));
+    return { link, id: entry.id, strand: entry.dataset.strand, time: Number(entry.dataset.time), startX: 0, startY: 0, endY: 0 };
+  });
   const count = stations.length;
-  // Lines keep their neighbours: grouped by strand, then by time.
-  const lanes = stations.map((_, i) => i).sort((a, b) =>
-    strandOrder[stations[a].strand] - strandOrder[stations[b].strand] ||
-    stations[a].time - stations[b].time);
 
-  // Offsets of all lines around the stream's centre, in units of line spacing.
-  // presence(i) grows from 0 to 1 as line i joins, so neighbours make room.
-  const present = new Float32Array(count);
-  const offsets = new Float32Array(count);
-  function layLines(presence) {
-    let total = 0;
-    for (let i = 0; i < count; i++) total += present[i] = presence(i);
-    let sum = 0;
-    for (const i of lanes) {
-      offsets[i] = sum + present[i] / 2 - total / 2;
-      sum += present[i];
+  /* ---------- Drawing ---------- */
+
+  const FIRST = 2005;
+  const LAST = 2027;
+  let width = 0, height = 0, left = 0, axisEnd = 0, right = 0, axisY = 0, trunkY = 0, spacing = 0;
+  let seats = [];
+  let near = -1, open = -1;
+  let began = 0, frame = 0;
+  const timeX = t => mix(left, axisEnd, (t - FIRST) / (LAST - FIRST));
+
+  function measure() {
+    const base = stage.getBoundingClientRect();
+    const box = el => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left - base.left, top: r.top - base.top, bottom: r.bottom - base.top, right: r.right - base.left };
+    };
+    width = base.width;
+    height = base.height;
+    const compact = narrow.matches;
+    const list = box(index);
+    left = compact ? 16 : box(intro).left + 4;
+    right = list.left - 2;
+    axisEnd = mix(left, right, compact ? .74 : .78);
+    axisY = compact ? list.bottom + 8 : height - 62;
+    for (const s of stations) {
+      const r = box(s.link);
+      s.endY = (r.top + r.bottom) / 2;
     }
-    return offsets;
+
+    seats = [];
+    let seatsTop = axisY - 20;
+    if (audience.offsetParent !== null) {
+      const caption = box(audience);
+      const pitch = clamp((axisEnd - left) * .5 / 60, 5, 8);
+      seatsTop = caption.top - 14 - 20 * pitch;
+      for (let n = 0; n < 1200; n++) {
+        seats.push({
+          x: left + (n % 60) * pitch,
+          y: seatsTop + Math.floor(n / 60) * pitch,
+          size: pitch * .3,
+          delay: (n * 7919 % 997) / 997,
+          strand: "ffbfgf"[Math.floor((n * 7919 % 997) / 167)]
+        });
+      }
+    }
+    // The first line starts in the gap between the introduction and the seats.
+    trunkY = compact ? (list.top + list.bottom) / 2 : (box(intro).bottom + seatsTop) / 2;
+    spacing = compact ? 4 : clamp(height / 58, 8, 16);
   }
 
-  function sizeCanvas(canvas, width, height) {
-    const ratio = Math.min(devicePixelRatio || 1, 2);
-    const w = Math.round(width * ratio);
-    const h = Math.round(height * ratio);
-    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-    const ctx = canvas.getContext("2d");
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    return ctx;
-  }
-
-  function strokePoints(ctx, points) {
-    if (points.length < 4) return;
+  function drawLine(ctx, points) {
     ctx.beginPath();
     ctx.moveTo(points[0], points[1]);
     for (let k = 2; k < points.length - 2; k += 2) {
@@ -66,406 +89,219 @@
     ctx.stroke();
   }
 
-  /* ---------- Overview ---------- */
-
-  const overviewCanvas = overview.querySelector("canvas");
-  const tip = overview.querySelector(".tl-tip");
-  const FIRST = 2005;
-  let ow = 0, oh = 0, plotLeft = 0, plotRight = 0;
-  let active = -1;
-  let overviewStart = 0;
-  const overviewDots = stations.map(() => ({ x: 0, y: 0 }));
-  const timeX = t => mix(plotLeft, plotRight, (t - FIRST) / (2027 - FIRST));
-
-  function drawOverview(now) {
-    const ctx = sizeCanvas(overviewCanvas, ow, oh);
-    ctx.clearRect(0, 0, ow, oh);
-    const axisY = oh - 34;
-    const middle = axisY / 2 + 4;
+  function draw(now) {
+    frame = 0;
     const still = reduced.matches;
-    const reveal = still ? 1 : clamp((now - overviewStart) / 2600, 0, 1);
-    const front = mix(plotLeft, ow + 40, 1 - Math.pow(1 - reveal, 2.2));
+    const compact = narrow.matches;
+    const ratio = Math.min(devicePixelRatio || 1, 2);
+    const w = Math.round(width * ratio), h = Math.round(height * ratio);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+
+    const progress = still ? 1 : clamp((now - began) / 2600, 0, 1);
+    const front = mix(left, right, 1 - Math.pow(1 - progress, 2));
     const clock = still ? 0 : now / 1000;
-    const spacing = (axisY - 36) / count;
-    const join = ow * .085;
+    const focus = near >= 0 ? near : open;
+
+    // Seats in the audience light up once the lines have arrived.
+    for (const seat of seats) {
+      const lit = still ? 1 : ease((now - began - 1300 - seat.delay * 1900) / 500);
+      ctx.globalAlpha = mix(.16, still ? .9 : .78 + .17 * Math.sin(clock * 1.4 + seat.delay * 40), lit);
+      ctx.fillStyle = colours[seat.strand];
+      ctx.beginPath();
+      ctx.arc(seat.x, seat.y, seat.size, 0, 7);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
 
     ctx.font = "600 12px system-ui, -apple-system, 'Segoe UI', sans-serif";
     ctx.textAlign = "center";
-    for (let year = FIRST; year <= 2026; year++) {
+    for (let year = FIRST; year <= LAST - 1; year++) {
+      const labelled = compact ? year === 2005 || year === 2025 : year % 5 === 0;
       const x = timeX(year);
-      const labelled = year % 5 === 0;
-      ctx.fillStyle = "#c9b9ca";
-      ctx.fillRect(x, axisY, 1, labelled ? 9 : 5);
+      ctx.fillStyle = "#8f789b";
+      ctx.fillRect(x, axisY, 1, labelled ? 8 : 4);
       if (labelled) {
-        ctx.fillStyle = "#4d4350";
-        ctx.fillText(String(year), x, axisY + 25);
+        ctx.fillStyle = "#cbbad0";
+        ctx.fillText(String(year), x + (compact && year === 2005 ? 2 : 0), axisY + 22);
       }
     }
+
+    const join = (right - left) * .1;
+    const fanFrom = timeX(2016);
+    const present = new Float32Array(count);
+    const rowAt = x => {
+      let total = 0;
+      for (let i = 0; i < count; i++) total += present[i] = ease((x - timeX(stations[i].time)) / join);
+      const fan = ease((x - fanFrom) / (right - fanFrom));
+      const calm = 1 - ease((x - axisEnd) / (right - axisEnd));
+      let sum = 0;
+      return stations.map((s, i) => {
+        const offset = sum + present[i] / 2 - total / 2;
+        sum += present[i];
+        const wave = Math.sin(x / width * 9 + clock * .5) * spacing * .9
+          + Math.sin(x / width * 15 + i * .55 + clock * .8) * spacing * .3;
+        return mix(trunkY + offset * spacing, s.endY, fan) + wave * calm;
+      });
+    };
 
     const paths = stations.map(() => []);
-    const pointAt = (i, x) => {
-      const u = x / ow;
-      const spread = mix(1.5, 1, ease((x - timeX(2012)) / (timeX(2024) - timeX(2012))));
-      return middle + offsets[i] * spacing * spread
-        + Math.sin(u * 7 + clock * .45) * oh * .035
-        + Math.sin(u * 13 + i * .55 + clock * .7) * spacing * .55;
-    };
-    for (let x = plotLeft; x <= ow + 12; x += 8) {
-      layLines(i => ease((x - timeX(stations[i].time)) / join + .02));
-      for (let i = 0; i < count; i++) {
-        if (x >= timeX(stations[i].time) && x <= front) paths[i].push(x, pointAt(i, x));
-      }
-    }
-    ctx.lineCap = "round";
+    const step = compact ? 3 : 8;
     stations.forEach((s, i) => {
-      const x = timeX(s.time);
-      layLines(j => ease((x - timeX(stations[j].time)) / join + .02));
-      const y = pointAt(i, x);
-      overviewDots[i].x = x;
-      overviewDots[i].y = y;
-      if (x > front) return;
-      paths[i].unshift(x, y);
-      ctx.strokeStyle = light[s.strand];
-      ctx.globalAlpha = active < 0 || active === i ? .2 : .07;
-      ctx.lineWidth = spacing * 1.25;
-      strokePoints(ctx, paths[i]);
-      ctx.globalAlpha = active < 0 ? .9 : active === i ? 1 : .2;
-      ctx.lineWidth = active === i ? 4 : ow < 760 ? 1.6 : 2.4;
-      strokePoints(ctx, paths[i]);
+      s.startX = timeX(s.time);
+      s.startY = rowAt(s.startX)[i];
+      if (s.startX <= front) paths[i].push(s.startX, s.startY);
     });
-    stations.forEach((s, i) => {
-      const { x, y } = overviewDots[i];
-      if (x > front) return;
-      ctx.globalAlpha = active < 0 || active === i ? 1 : .3;
-      ctx.fillStyle = light[s.strand];
-      ctx.beginPath();
-      ctx.arc(x, y, active === i ? 7 : 4, 0, 7);
-      ctx.fill();
-      ctx.strokeStyle = "#f8f5ee";
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-    });
-    ctx.globalAlpha = 1;
-  }
-
-  function setActive(index) {
-    if (index === active) return;
-    active = index;
-    overview.classList.toggle("is-near", index >= 0);
-    tip.hidden = index < 0;
-    if (index >= 0) {
-      const s = stations[index];
-      const date = document.createElement("small");
-      date.textContent = s.date;
-      tip.replaceChildren(date, s.title);
-      tip.href = `#${s.el.id}`;
-      const dot = overviewDots[index];
-      const left = clamp(dot.x - tip.offsetWidth / 2, 12, ow - tip.offsetWidth - 12);
-      const above = dot.y - tip.offsetHeight - 16;
-      tip.style.transform = `translate(${left}px, ${above > 0 ? above : dot.y + 16}px)`;
+    for (let x = left; ; x = Math.min(x + step, front)) {
+      const row = rowAt(x);
+      for (let i = 0; i < count; i++) if (x > stations[i].startX) paths[i].push(x, row[i]);
+      if (x >= front) break;
     }
-    request();
-  }
-
-  function nearest(event) {
-    const box = overviewCanvas.getBoundingClientRect();
-    const px = event.clientX - box.left;
-    const py = event.clientY - box.top;
-    let best = -1, bestDistance = event.pointerType === "touch" ? 48 : 60;
-    overviewDots.forEach((dot, i) => {
-      const distance = Math.hypot(dot.x - px, dot.y - py);
-      if (distance < bestDistance) { best = i; bestDistance = distance; }
-    });
-    return best;
-  }
-  overviewCanvas.addEventListener("pointermove", event => {
-    if (event.pointerType !== "touch") setActive(nearest(event));
-  });
-  overview.addEventListener("pointerleave", event => {
-    if (event.pointerType !== "touch") setActive(-1);
-  });
-  // A mouse click goes straight to the station; a tap first shows its label,
-  // which is itself the link.
-  overviewCanvas.addEventListener("pointerup", event => {
-    const index = nearest(event);
-    if (event.pointerType === "touch") setActive(index);
-    else if (index >= 0) location.hash = stations[index].el.id;
-  });
-
-  /* ---------- Stream ---------- */
-
-  const stream = flow.querySelector(".tl-stream");
-  const beam = flow.querySelector(".tl-beam");
-  const seatsBox = flow.querySelector(".tl-seats");
-  const caption = flow.querySelector(".tl-audience-caption");
-  const dusk = flow.querySelector(".tl-dusk");
-  const outlook = flow.querySelector(".tl-outlook");
-  const AUDIENCE = 1200;
-  let fw = 0, flowHeight = 0, compact = false;
-  let bends = [], joins = [], seats = [];
-  let unit = 0, joinLength = 0, duskTop = 0, duskBottom = 0;
-  let beamTop = 0, beamBottom = 0, seatsBottom = 0, captionBottom = 0, tail = 0;
-  let front = 0;
-
-  function measure() {
-    ow = overview.clientWidth;
-    oh = overview.clientHeight;
-    const wrap = document.querySelector(".tl-intro-copy").getBoundingClientRect();
-    plotLeft = wrap.left;
-    plotRight = Math.min(wrap.right, ow - 24);
-
-    fw = flow.clientWidth;
-    compact = innerWidth <= 760;
-
-    // Seats sit on arcs, like rows in a cinema.
-    const columns = compact ? 30 : 60;
-    const rows = AUDIENCE / columns;
-    const hall = Math.min(fw * (compact ? .9 : .86), 1300);
-    const pitch = hall / columns;
-    const rowPitch = compact ? pitch * 1.05 : pitch * .95;
-    const sag = compact ? 22 : 70;
-    seatsBox.style.setProperty("--seats-height", `${Math.round(rows * rowPitch + sag + 20)}px`);
-
-    const base = flow.getBoundingClientRect();
-    const top = el => el.getBoundingClientRect().top - base.top;
-    const bottom = el => el.getBoundingClientRect().bottom - base.top;
-    flowHeight = base.height;
-    unit = compact ? 1.55 : clamp(fw / 130, 6, 11);
-    joinLength = compact ? 110 : 260;
-
-    duskTop = top(dusk);
-    duskBottom = bottom(dusk);
-    beamTop = top(beam);
-    beamBottom = bottom(beam);
-    seatsBottom = bottom(seatsBox);
-    captionBottom = bottom(caption);
-    tail = top(outlook) - 12;
-
-    // Where the stream rests beside each year; it swings across in between.
-    bends = [];
-    const content = flow.querySelector(".tl-year").getBoundingClientRect();
-    const inner = { left: content.left, right: content.right, width: content.width };
-    const laneLeft = compact ? inner.left + 20 : inner.left + inner.width * .235;
-    const laneRight = compact ? laneLeft : inner.right - inner.width * .235;
-    flow.querySelectorAll(".tl-year").forEach(year => {
-      const cardsRight = year.classList.contains("tl-year--right");
-      // Overlap the ends of each year a little so the bends stay soft.
-      bends.push({ top: top(year) + 90, bottom: bottom(year) - 60, x: cardsRight ? laneLeft : laneRight });
-    });
-    bends.push({ top: beamTop + (beamBottom - beamTop) * .3, bottom: seatsBottom, x: fw / 2 });
-    bends.push({ top: top(outlook) - (compact ? 0 : 60), bottom: flowHeight, x: compact ? laneLeft : fw / 2 });
-    bends.sort((a, b) => a.top - b.top);
-
-    joins = stations.map(({ el }) => {
-      const box = el.getBoundingClientRect();
-      const cardsRight = el.parentElement.classList.contains("tl-year--right");
-      return {
-        x: compact || cardsRight ? box.left - (compact ? 14 : 26) : box.right + 26,
-        y: box.top - base.top + 12
-      };
-    });
-
-    seats = [];
-    for (let r = 0; r < rows; r++) {
-      const width = hall * mix(.8, 1, r / (rows - 1));
-      for (let c = 0; c < columns; c++) {
-        const u = columns > 1 ? c / (columns - 1) * 2 - 1 : 0;
-        const n = seats.length;
-        seats.push({
-          x: fw / 2 + u * width / 2,
-          y: beamBottom + 10 + r * rowPitch + (1 - u * u) * sag,
-          size: pitch * mix(.2, .3, r / (rows - 1)),
-          delay: (n * 7919 % 997) / 997,
-          strand: "ffbfgf"[n * 31 % 6]
-        });
-      }
-    }
-  }
-
-  function centreAt(y) {
-    if (y <= bends[0].bottom) return bends[0].x;
-    for (let k = 1; k < bends.length; k++) {
-      const a = bends[k - 1], b = bends[k];
-      if (y < b.top) return mix(a.x, b.x, ease((y - a.bottom) / (b.top - a.bottom)));
-      if (y <= b.bottom) return b.x;
-    }
-    return bends[bends.length - 1].x;
-  }
-
-  // 0 beside the stations, 1 where the beam is fully open.
-  const openness = y => y < beamBottom
-    ? Math.pow(clamp((y - beamTop) / (beamBottom - beamTop), 0, 1), 1.7)
-    : 1 - ease((y - seatsBottom) / 340);
-
-  const hex = value => [1, 3, 5].map(k => parseInt(value.slice(k, k + 2), 16)).join(",");
-
-  function strandGradient(ctx, strand, offset, alphaLight, alphaDark) {
-    const l = hex(light[strand]), d = hex(dark[strand]);
-    const g = ctx.createLinearGradient(0, -offset, 0, flowHeight - offset);
-    const at = (y, rgb, a) => g.addColorStop(clamp(y / flowHeight, 0, 1), `rgba(${rgb},${a})`);
-    at(0, l, alphaLight);
-    at(mix(duskTop, duskBottom, .25), l, alphaLight);
-    at(mix(duskTop, duskBottom, .55), d, alphaDark);
-    at(beamTop, d, alphaDark);
-    at(beamBottom, d, alphaDark * .5);
-    at(beamBottom + 50, d, 0);
-    at(captionBottom, d, 0);
-    at(captionBottom + 130, d, alphaDark);
-    at(tail - 170, d, alphaDark);
-    at(tail, d, 0);
-    return g;
-  }
-
-  function drawStream(now) {
-    const flowTop = flow.getBoundingClientRect().top;
-    const height = Math.min(innerHeight + OVERSCAN * 2, flowHeight);
-    const offset = clamp(-flowTop - OVERSCAN, 0, flowHeight - height);
-    const still = reduced.matches;
-    const clock = still ? 0 : now / 1000;
-
-    // The lines grow towards the reader and never retract.
-    const target = still ? flowHeight : Math.max(front, -flowTop + innerHeight * .74);
-    if (still || target - front > innerHeight * 2) front = still ? target : target - innerHeight * .8;
-    front += (target - front) * .09;
-    if (target - front < .5) front = target;
-
-    const ctx = sizeCanvas(stream, fw, height);
-    stream.style.height = `${height}px`;
-    stream.style.transform = `translateY(${offset}px)`;
-    ctx.clearRect(0, 0, fw, height);
-
-    const end = Math.min(offset + height, front, tail);
-    const startRow = Math.floor(offset / STEP) * STEP;
-    const paths = stations.map(() => []);
-    const fan = fw * (compact ? .9 : .82) / count;
-    const xAt = (i, y, centre, gap, open) => {
-      const wave = (Math.sin(y * .0052 + clock * .5) * unit * 1.4
-        + Math.sin(y * .0085 + i * .62 + clock * .8) * unit * .8) * (1 - open);
-      const streamX = centre + offsets[i] * gap + wave;
-      return mix(joins[i].x, streamX, ease((y - joins[i].y) / joinLength));
-    };
-    const presenceAt = y => i => ease((y - joins[i].y) / joinLength);
-    const addRow = y => {
-      layLines(presenceAt(y));
-      const open = openness(y);
-      const gap = mix(unit, fan, open);
-      const centre = centreAt(y);
-      for (let i = 0; i < count; i++) {
-        if (y >= joins[i].y) paths[i].push(xAt(i, y, centre, gap, open), y - offset);
-      }
-    };
-    stations.forEach((_, i) => {
-      if (joins[i].y >= startRow && joins[i].y <= end) paths[i].push(joins[i].x, joins[i].y - offset);
-    });
-    for (let y = startRow; y < end; y += STEP) addRow(y);
-    if (end > startRow) addRow(end);
 
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
-    const strokes = {}, glows = {};
-    for (const s of ["g", "b", "f"]) {
-      strokes[s] = strandGradient(ctx, s, offset, .85, .92);
-      glows[s] = strandGradient(ctx, s, offset, .16, .16);
-    }
+    const paint = (i, glow) => {
+      if (paths[i].length < 4) return;
+      const strong = i === focus;
+      const faded = focus >= 0 && !strong;
+      ctx.strokeStyle = colours[stations[i].strand];
+      ctx.lineWidth = glow ? (compact ? 5 : 14) : strong ? 4 : compact ? 1.3 : 2.2;
+      ctx.globalAlpha = glow ? (strong ? .3 : faded ? .04 : .13) : faded ? .28 : .95;
+      drawLine(ctx, paths[i]);
+    };
+    for (let i = 0; i < count; i++) paint(i, true);
+    for (let i = 0; i < count; i++) if (i !== focus) paint(i, false);
+    if (focus >= 0) paint(focus, false);
+
     stations.forEach((s, i) => {
-      ctx.strokeStyle = glows[s.strand];
-      ctx.lineWidth = compact ? 4 : 13;
-      strokePoints(ctx, paths[i]);
-      ctx.strokeStyle = strokes[s.strand];
-      ctx.lineWidth = compact ? 1.1 : 2.1;
-      strokePoints(ctx, paths[i]);
+      if (s.startX > front) return;
+      ctx.globalAlpha = focus >= 0 && i !== focus ? .4 : 1;
+      ctx.fillStyle = colours[s.strand];
+      ctx.strokeStyle = "#261b31";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(s.startX, s.startY, i === focus ? 8 : compact ? 3 : 5, 0, 7);
+      ctx.fill();
+      ctx.stroke();
     });
+    ctx.globalAlpha = 1;
 
-    // Station markers, and a bright tip while a line is still growing.
-    const growing = !still && target - front > 2 && front < tail - 200 &&
-      (front < beamBottom || front > captionBottom + 130);
-    stations.forEach((s, i) => {
-      const colour = joins[i].y > duskTop ? dark[s.strand] : light[s.strand];
-      if (joins[i].y > offset - 20 && joins[i].y < end) {
-        const age = clamp((front - joins[i].y) / 220, 0, 1);
-        const y = joins[i].y - offset;
-        ctx.fillStyle = colour;
-        ctx.beginPath();
-        ctx.arc(joins[i].x, y, compact ? 4 : 6, 0, 7);
-        ctx.fill();
-        if (age < 1) {
-          ctx.globalAlpha = 1 - age;
-          ctx.strokeStyle = colour;
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.arc(joins[i].x, y, 8 + age * (compact ? 18 : 42), 0, 7);
-          ctx.stroke();
-          ctx.globalAlpha = 1;
-        }
-      }
-      const path = paths[i];
-      if (growing && path.length > 2) {
-        ctx.fillStyle = front > mix(duskTop, duskBottom, .5) ? dark[s.strand] : light[s.strand];
-        ctx.beginPath();
-        ctx.arc(path[path.length - 2], path[path.length - 1], compact ? 1.8 : 3, 0, 7);
-        ctx.fill();
-      }
-    });
-
-    // Seats light up as the beam reaches them.
-    if (offset < seatsBottom && offset + height > beamBottom) {
-      for (const seat of seats) {
-        const y = seat.y - offset;
-        if (y < -10 || y > height + 10) continue;
-        const lit = still ? 1 : ease((front - beamBottom - (seat.y - beamBottom) * .55 - seat.delay * 200) / 90);
-        const shimmer = still ? 1 : .86 + .14 * Math.sin(clock * 1.3 + seat.delay * 40);
-        ctx.fillStyle = lit > .02 ? dark[seat.strand] : "#cfa6ee";
-        ctx.globalAlpha = mix(.13, .95 * shimmer, lit);
-        ctx.beginPath();
-        ctx.arc(seat.x, y, seat.size * mix(.7, 1, lit), 0, 7);
-        ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-    }
-  }
-
-  /* ---------- Loop ---------- */
-
-  let frame = 0;
-  let overviewVisible = true, flowVisible = false;
-  function tick(now) {
-    frame = 0;
-    if (overviewVisible) drawOverview(now);
-    if (flowVisible) drawStream(now);
-    if (!reduced.matches && !document.hidden && (overviewVisible || flowVisible)) request();
+    if (!still && !document.hidden) request();
   }
   function request() {
-    if (!frame) frame = requestAnimationFrame(tick);
+    if (!frame) frame = requestAnimationFrame(draw);
   }
 
-  new IntersectionObserver(entries => {
-    overviewVisible = entries[entries.length - 1].isIntersecting;
-    request();
-  }, { rootMargin: "120px" }).observe(overview);
-  new IntersectionObserver(entries => {
-    flowVisible = entries[entries.length - 1].isIntersecting;
-    request();
-  }, { rootMargin: "120px" }).observe(flow);
+  /* ---------- Pointing ---------- */
 
-  const navLinks = [...document.querySelectorAll(".tl-nav a")];
-  const navTargets = navLinks.map(link => document.querySelector(link.hash));
-  function markChapter() {
-    let current = -1;
-    navTargets.forEach((el, i) => { if (el.getBoundingClientRect().top < innerHeight * .45) current = i; });
-    navLinks.forEach((link, i) => {
-      if (i === current) link.setAttribute("aria-current", "true");
-      else link.removeAttribute("aria-current");
+  function setNear(i) {
+    if (i === near) return;
+    near = i;
+    stations.forEach((s, k) => s.link.classList.toggle("is-near", k === i));
+    canvas.classList.toggle("is-near", i >= 0);
+    request();
+  }
+  function nearest(event) {
+    const box = canvas.getBoundingClientRect();
+    let best = -1, limit = 40;
+    stations.forEach((s, i) => {
+      const distance = Math.hypot(s.startX - event.clientX + box.left, s.startY - event.clientY + box.top);
+      if (distance < limit) { best = i; limit = distance; }
     });
+    return best;
+  }
+  canvas.addEventListener("pointermove", event => {
+    if (event.pointerType !== "touch") setNear(nearest(event));
+  });
+  canvas.addEventListener("pointerleave", () => setNear(-1));
+  canvas.addEventListener("click", event => {
+    const i = nearest(event);
+    if (i >= 0) show(stations[i].id);
+  });
+  stations.forEach((s, i) => {
+    s.link.addEventListener("pointerenter", event => { if (event.pointerType !== "touch") setNear(i); });
+    s.link.addEventListener("pointerleave", () => setNear(-1));
+    s.link.addEventListener("focus", () => { if (s.link.matches(":focus-visible")) setNear(i); });
+    s.link.addEventListener("blur", () => setNear(-1));
+  });
+
+  /* ---------- Panel ---------- */
+
+  const bar = panel.querySelector(".tl-panel-bar");
+  const previous = panel.querySelector("[data-prev]");
+  const next = panel.querySelector("[data-next]");
+  const outside = [document.querySelector(".site-header"), stage, document.querySelector(".site-footer")];
+  let current = -1;
+  let returnTo = null;
+
+  function show(id, { updateUrl = true } = {}) {
+    const position = entries.findIndex(entry => entry.id === id);
+    if (position < 0) return;
+    if (current < 0) returnTo = root.querySelector(`.tl-stage a[href="#${id}"]`);
+    current = position;
+    entries.forEach((entry, i) => entry.classList.toggle("is-open", i === position));
+    previous.disabled = position === 0;
+    next.disabled = position === entries.length - 1;
+    open = stations.findIndex(s => s.id === id);
+    stations.forEach((s, i) => {
+      if (i === open) s.link.setAttribute("aria-current", "true");
+      else s.link.removeAttribute("aria-current");
+    });
+    panel.hidden = false;
+    coverPage();
+    entriesBox.scrollTop = 0;
+    if (updateUrl) history.replaceState(null, "", `#${id}`);
+    entries[position].querySelector("h2").focus({ preventScroll: true });
+    request();
   }
 
-  new ResizeObserver(() => { measure(); request(); }).observe(flow);
-  addEventListener("resize", () => { measure(); request(); });
-  addEventListener("scroll", () => { markChapter(); request(); }, { passive: true });
-  document.addEventListener("visibilitychange", request);
-  reduced.addEventListener("change", request);
+  function hide() {
+    if (current < 0) return;
+    const back = root.querySelector(`.tl-stage a[href="#${entries[current].id}"]`) || returnTo;
+    current = open = -1;
+    panel.hidden = true;
+    stations.forEach(s => s.link.removeAttribute("aria-current"));
+    coverPage();
+    history.replaceState(null, "", location.pathname + location.search);
+    back?.focus({ preventScroll: true });
+    request();
+  }
 
+  // On small screens the panel covers everything, so the page behind it rests.
+  function coverPage() {
+    const covered = current >= 0 && narrow.matches;
+    outside.forEach(el => { el.inert = covered; });
+    document.documentElement.style.overflow = covered ? "hidden" : "";
+  }
+
+  previous.addEventListener("click", () => show(entries[current - 1].id));
+  next.addEventListener("click", () => show(entries[current + 1].id));
+  panel.querySelector("[data-close]").addEventListener("click", hide);
+  document.addEventListener("keydown", event => {
+    if (current < 0) return;
+    if (event.key === "Escape") hide();
+    else if (event.key === "ArrowLeft" && current > 0) show(entries[current - 1].id);
+    else if (event.key === "ArrowRight" && current < entries.length - 1) show(entries[current + 1].id);
+  });
+  stage.addEventListener("click", event => {
+    const link = event.target.closest("a[href^='#']");
+    if (!link || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    show(link.hash.slice(1));
+  });
+  addEventListener("hashchange", () => show(location.hash.slice(1), { updateUrl: false }));
+
+  root.classList.add("is-ready");
+  bar.hidden = false;
+  panel.hidden = true;
   measure();
-  markChapter();
-  overviewStart = performance.now();
+  new ResizeObserver(() => { measure(); request(); }).observe(stage);
+  narrow.addEventListener("change", () => { coverPage(); measure(); request(); });
+  reduced.addEventListener("change", request);
+  document.addEventListener("visibilitychange", request);
+  began = performance.now();
+  if (location.hash) { scrollTo(0, 0); show(location.hash.slice(1), { updateUrl: false }); }
   request();
 })();
